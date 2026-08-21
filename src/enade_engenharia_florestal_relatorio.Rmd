@@ -1,0 +1,331 @@
+---
+title: "AVALIACAO - MBA Big data  UFRJ - LINGUAGEM R - Relatório"
+output: rmdformats::readthedown
+highlight: kate
+css: style.css
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(warning = FALSE, message = FALSE)
+data_path <- file.path("..", "data", "raw", "microdados-enade-2017.txt")
+```
+
+```{r include=FALSE}
+## Carregando Pacotes
+#remotes::install_github("juba/rmdformats",force=TRUE)
+vetor_pacotes=c("readr",
+                "ggplot2",
+                "rmdformats",
+                "plotly",
+                "e1071",
+                "dplyr",
+                "Hmisc",
+                "DescTools",
+                "esquisse",
+                "kableExtra",
+                "gridExtra",
+                "e1071",
+                "devtools"
+)
+#install.packages(vetor_pacotes)
+
+lapply(vetor_pacotes, 
+       require, 
+       character.only = TRUE)
+
+```
+
+
+```{r include=FALSE}
+## Importacao do banco do ENADE/INEP
+enade2017 = read_csv2(data_path) 
+```
+
+
+```{r include=FALSE}
+## Selecionando as variaveis desejadas
+microdados_enade_filtrados= enade2017 %>% dplyr::select(CO_GRUPO,CO_REGIAO_CURSO,
+                                                        CO_TURNO_GRADUACAO,NT_GER,
+                                                        QE_I02, QE_I23,NT_OBJ_FG
+)
+
+#CO_GRUPO > "Código da área de enquadramento do curso no Enade" - Qualitativa nominal
+#CO_REGIAO_CURSO > "Código da região de funcionamento do curso" - Qualitativa nominal
+#CO_TURNO_GRADUACAO > "Código do turno de graduação" - Qualitativa nominal
+#QE_I02 > "Qual é a sua cor ou raça? - Qualitativa nominal
+#NT_OBJ_FG > "Nota bruta na parte objetiva da formação geral - 0 a 100" - Quantitativas Discretas
+```
+
+
+```{r include=FALSE}
+## Selecionando o curso de Engenharia Florestal
+microdados_ti= microdados_enade_filtrados %>% filter(CO_GRUPO==6405)
+```
+
+
+```{r include=FALSE}
+## Transformando as variaveis (Colocando os labels)
+#raca
+microdados_ti = microdados_ti %>% mutate(raca2 = case_when( QE_I02 == "A" ~ "Branca",
+                                                                    QE_I02 == "B" ~ "Preta",
+                                                                    QE_I02 == "C" ~ "Amarela",
+                                                                    QE_I02 == "D" ~ "Parda",
+                                                                    QE_I02 == "E" ~ "Indigena",
+                                                                    QE_I02 == "F" ~ "Nao quero declarar"
+)) 
+
+#turno
+microdados_ti = microdados_ti %>% mutate(turno2 = case_when( CO_TURNO_GRADUACAO == 1 ~ "Matutino",
+                                                             CO_TURNO_GRADUACAO == 2 ~ "Vespertino",
+                                                             CO_TURNO_GRADUACAO == 3 ~ "Integral",
+                                                             CO_TURNO_GRADUACAO == 4 ~ "Noturno"
+))
+
+#regiao
+microdados_ti = microdados_ti %>% mutate(regiao = case_when( CO_REGIAO_CURSO == 1 ~ "Norte",
+                                                             CO_REGIAO_CURSO == 2 ~ "Nordeste",
+                                                             CO_REGIAO_CURSO == 3 ~ "Sudeste",
+                                                             CO_REGIAO_CURSO == 4 ~ "Sul",
+                                                             CO_REGIAO_CURSO == 5 ~ "Centro-Oeste"
+)) 
+```
+
+
+```{r include=FALSE}
+# Data quality e Bloco da analise descritiva das variaveis
+describe(microdados_ti)
+
+unique(microdados_ti) %>% kbl %>% kable_material_dark(full_width = F)
+
+#Contabilizando os Na´s
+resumo_nas=microdados_ti %>%
+  select(everything()) %>%  
+  summarise_all(list(~sum(is.na(.))))
+
+#Removendo  Na´S De todas As variáveis que possuem NA
+microdados_ti_sem_NA=microdados_ti %>% na.omit()
+
+#Verificando de foram retirados os NA´S
+resumo_nas=microdados_ti_sem_NA %>%
+  select(everything()) %>%  
+  summarise_all(list(~sum(is.na(.))))
+resumo_nas %>% kbl %>% kable_material_dark(full_width = F)
+```
+
+```{r include=FALSE}
+microdados_ti_sem_NA %>% 
+  select(NT_OBJ_FG) %>% 
+  summarise(  quantidade=n(),
+              media = mean(NT_OBJ_FG),
+              mediana = median(NT_OBJ_FG),
+              moda=Mode(NT_OBJ_FG),
+              cv=sd(NT_OBJ_FG)/media*100,
+              assimetria=skewness(NT_OBJ_FG),
+              curtose=kurtosis(NT_OBJ_FG)
+  ) %>% 
+  arrange(desc(mediana))  %>% 
+  kbl %>% 
+  kable_material_dark(full_width = F)
+
+
+#Estatísticas resumo 
+summary(microdados_ti_sem_NA$NT_OBJ_FG) 
+
+
+```
+
+# Gráficos da análise descritiva para a variável nota dos alunos de Engenharia Florestal
+
+
+  O histograma da nota dos alunos de Engenharia Florestal apresentou distribuição assimétrica negativa mesocúrtica, indicando um acúmulo das notas no terceiro quartil, com uma média de 59,1 podemos considerar uma boa média de formação geral para o curso no ano de 2017. Tendo como parâmetro as demais médias, onde a maior média dentre as engenharias foi de 60,8 para Engenharia Química.
+
+```{r echo=FALSE}
+g_hist=ggplot(microdados_ti_sem_NA,aes(x=NT_OBJ_FG)) + 
+  geom_histogram(color = "black",fill="lightblue",bins =50,aes(y=(..count..)/sum(..count..)))+
+  ggtitle("Histograma da nota dos alunos de Engenharia Florestal ")+
+  xlab("nota") +
+  ylab("Frequência relativa")
+
+g_densidade=ggplot(microdados_ti_sem_NA,aes(x=NT_OBJ_FG))+
+  geom_density(col=2,size = 1, aes(y = 27 * (..count..)/sum(..count..))) +
+  ggtitle("Curva de densidade da nota dos alunos de Engenharia Florestal") +
+  xlab("Nota dos alunos de Engenharia Florestal") +
+  ylab("Frequência relativa")
+
+g_hist_densidade = ggplot(microdados_ti_sem_NA,aes(x=NT_OBJ_FG)) + 
+  geom_histogram(color = "black",fill="lightblue",bins =50,aes(y=(..count..)/sum(..count..)))+
+  geom_density(col=2,size = 1, aes(y = 27 * (..count..)/sum(..count..))) +
+  ggtitle("Histograma e curva de densidade da nota dos alunos de Engenharia Florestal")+
+  xlab("Nota dos alunos de Engenharia Florestal") +
+  ylab("Frequência relativa")
+
+grid.arrange( g_hist,
+              g_densidade,
+              g_hist_densidade,
+              nrow=3,ncol=1)
+
+```
+
+```{r include=FALSE}
+## Comparando as médias por raça e turno
+require(dplyr)
+microdados_ti_mod2= microdados_ti_sem_NA %>% 
+  select(raca2,NT_GER,turno2) %>% 
+  group_by(turno2,raca2) %>% 
+  summarise(  quantidade=n(),
+              media = mean(NT_GER,na.rm = T),
+              mediana = median(NT_GER,na.rm = T),
+              cv=sd(NT_GER,na.rm=T)/media*100,
+              amplitude_interquartil=IQR(NT_GER)) %>% 
+  arrange(desc(mediana))
+microdados_ti_mod2  %>% kbl %>% kable_material_dark(full_width = F)
+
+#Tabulação cruzada
+table(microdados_ti_sem_NA$raca2,microdados_ti_sem_NA$turno2)  %>% kbl %>% kable_material_dark(full_width = F)
+
+#Tabulação cruzada proporção
+prop.table(table(microdados_ti_sem_NA$raca2,microdados_ti_sem_NA$turno2))  %>% kbl %>% kable_material_dark(full_width = F)
+
+
+#assimetria e curtose
+
+dados_raca = microdados_ti_sem_NA %>% 
+  select(raca2,NT_GER,turno2) %>% 
+  group_by(raca2) %>% 
+  summarise(  quantidade=n(),
+              media = mean(NT_GER),
+              mediana = median(NT_GER),
+              cv=sd(NT_GER)/media*100,
+              amplitude_interquartil=IQR(NT_GER),
+              assimetria=skewness(NT_GER),
+              curtose=kurtosis(NT_GER)
+  ) %>% 
+  
+  arrange(desc(cv))
+
+dados_raca  %>% kbl %>% kable_material_dark(full_width = F)
+```
+
+# Comparando as médias por Turno e Raça dos alunos de Engenharia Florestal
+
+
+  No gráfico Histograma de Raça e Turno podemos observar  que mais de 50% dos estudantes no turno integral são brancos ou pardos e detém as maiores notas. Ao grupo de raça preta, as maiores notas são do turno vespertino e a maior frequencia no turno integral, cerca de 7%. Ao grupo indígena não há presença no turno noturno, sendo no integral a maior frequencia porém ainda assim não chega a 1% do geral de estudantes. As piores médias estão no grupo de pretos e pardos do turno noturno.
+  Levando em consideração essas análises, podemos inferir que o grupo de raça indígena demanda atenção das políticas publicas de incetivo ao ensino superior. Sendo o grupo minoritário e o mais fragilizado mediante a inacessibilidade de ensino.
+
+```{r echo=FALSE}
+#Histograma
+dados=microdados_ti_sem_NA
+grafico_histograma1 = ggplot(dados, aes(x=NT_GER,fill=raca2)) + 
+  geom_histogram() +
+  ggtitle("Gráfico histograma da Nota por Raça e Turno") +
+  xlab("Notas") +
+  ylab("Frequência simples") +
+  facet_grid(~turno2)
+
+ggplotly(grafico_histograma1)
+
+```
+
+
+  O gráfico de box plot apresenta a análise das notas dos estudantes do curso de Engenharia Florestal, segmentadas por raça e turno. Ao observar as caixas referentes aos alunos que se declaram brancos, fica evidente que eles se destacam com as notas mais altas em todos os turnos. Por outro lado, os alunos indígenas apresentam as notas mais baixas em todos os turnos. Vale ressaltar ainda que, nos turnos noturno, não há alunos declarados indígenas.
+  Os padrões de ambas as raças indicam uma disparidade significativa dentro dos grupos. Essa análise pode servir como ponto de partida para investigações mais aprofundadas sobre as causas dessas discrepâncias e para implementação de medidas que promovam equidade e inclusão no ambiente acadêmico.
+
+```{r echo=FALSE}
+dados=microdados_ti_sem_NA
+grafico_boxplot1 = ggplot(dados, aes(x=raca2,y=NT_GER,fill=raca2)) + 
+  geom_boxplot() +
+  ggtitle("Gráfico de Box-plot da Nota por Raça e Turno")+
+  xlab("Raça") +
+  ylab("Notas") +
+  facet_grid(~turno2)+
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust=1))
+
+
+ggplotly(grafico_boxplot1)
+
+```
+
+```{r include=FALSE}
+## Comparando as médias por raça e região
+microdados_ti_mod3= microdados_ti_sem_NA %>% 
+  select(raca2,NT_GER,regiao) %>% 
+  group_by(raca2,regiao) %>% 
+  summarise(quantidade=n(),
+            media = mean(NT_GER),
+            mediana = median(NT_GER),
+            cv=sd(NT_GER)/media*100,
+            amplitude_interquartil=IQR(NT_GER),
+            assimetria=skewness(NT_GER),
+            curtose=kurtosis(NT_GER)) %>% 
+  arrange(desc(media))
+
+microdados_ti_mod3  %>% kbl %>% kable_material_dark(full_width = F)
+
+#Tabulação cruzada
+table(microdados_ti_sem_NA$regiao,microdados_ti_sem_NA$raca2)  %>% kbl %>% kable_material_dark(full_width = F)
+
+#Tabulação cruzada proporção
+prop.table(table(microdados_ti_sem_NA$regiao,microdados_ti_sem_NA$raca2))%>% kbl %>% kable_material_dark(full_width = F)
+```
+
+#  Comparando as médias por Raça e Região dos alunos de Engenharia Florestal
+
+
+  Ao analisarmos as notas do curso de Engenharia Florestal a partir dos critérios de Região e Raça, observam-se os seguintes aspectos:
+
+- As regiões apresentam certa similaridade entre as notas do curso com o intervalo entre 15- 85, o que pode representar uma média geral nacional. Mesmo apresentando resultados regulares na variação de notas, chama a atenção quais são as raças que se aproximam das notas altas e baixas. Entre as notas mais altas e baixas destaca-se a recorrência da população parda nos extremos.
+
+- Ao analisarmos as cinco regiões concluímos que a raça branca aparece em maior número em quatro delas, com exceção da Região Norte em que os pardos são mais volumosos, ainda sim seguidos dos cidadãos brancos. Essas informações reforçam a necessidade de manutenção e melhoria das políticas públicas de acesso ao ensino universitário público de qualidade,  processo iniciado há 20 anos atrás que colhe bons frutos e segue imprescindível para a apresentação de um cenário educacional diverso e democrático.
+
+- A raça amarela conta com números expressivos de frequência em grande parte das regiões, porém ao confrontarmos o desempenho das notas do mesmo grupo pelas áreas, verifica-se que os resultados mais altos foram expressos na Região Norte, território em que essa população é menor no comparativo nacional.
+
+- A raça negra mesmo aparecendo em todas as regiões com frequência abaixo de 20 possui boa parte das notas a partir de 50. Os dados apontam que mesmo com a frequência reduzida há interesse na conclusão do curso.
+
+- A raça indígena, que tem quase metade de sua ocupação na Região Norte,apresenta boa frequência nesse território, porém contrasta com o cenário ao se tratar de obtenção de notas, chegando a menos da metade dos valores. Alguns pontos podem estar relacionados a apresentação desses dados, dentre eles, o acesso às ferramentas de ensino e o conhecimento da língua.
+
+- Analisando todo o contexto é expressivo o aumento de notas e frequência dos pardos e pretos nas regiões, até mesmo em regiões como Sul, marcada pela ocupação da população branca, mas segue alarmante a disparidade de acesso e desempenho da população indígena em todas as áreas. Os brancos seguem como maioria em acesso, frequência e notas, sendo este último quesito acompanhado com muita proximidade pelos pardos. A raça amarela, mesmo representando o menor grupo em distribuição territorial, apresenta desempenho significativo em frequência e notas em todas as regiões.
+
+```{r echo=FALSE}
+#Histograma
+dados=microdados_ti_sem_NA
+grafico_histograma2 = ggplot(dados, aes(x=NT_GER,fill=raca2)) + 
+  geom_histogram()+
+  ggtitle("Gráfico histograma da Nota por Região e Raça" )+
+  xlab("Notas") +
+  ylab("Frequência simples") +
+  facet_grid(~regiao)
+
+ggplotly(grafico_histograma2)
+```
+
+
+  Na região centro oeste os alunos da raça amarela não tiveram um desempenho bom pois a maior parte dos alunos está abaixo da mediana, os alunos brancos tiveram uma nota menor porém tiveram desempenho um pouco melhor já que há uma concentração levemente maior acima da mediana. Os alunos pardos foram os destaques pois tiveram uma mediana maior comparada aos demais e além disso maior parte dos alunos se concentraram com notas acima da mediana. Os alunos pretos tiveram um desempenho ruim , levando em consideração que a maior parte dos alunos se encontram abaixo da mediana.
+
+  A representatividade no geral dos indígenas é menor em todas as regiões , sendo representados apenas nas regiões centro-oeste, norte e sudeste, sendo que na região Norte o desempenho dos alunos é alarmante já que grande parte se concentrou abaixo da mediana e tiveram nota mediana menor do que as demais. O que mostra que ações voltadas para esse público são fundamentais.
+
+  Um ponto de destaque é o comportamento das notas dos alunos da raça negra, que quando comparados aos demais, apresentaram notas menores (exceto notas dos indígenas), sendo alarmante a situação na região sul onde além da nota mediana ser menor do que as demais,há uma concentração muito grande de notas baixas. Dadas questões culturais/sociais inerentes da região, faz-se necessário entender e buscar ações efetivas para reduzir a diferença de notas entre os alunos.
+```{r echo=FALSE}
+#box-plot
+dados=microdados_ti_sem_NA
+grafico_boxplot2 = ggplot(dados, aes(x=raca2,y=NT_GER,fill=raca2)) + 
+  geom_boxplot() +
+  ggtitle("Gráfico boxplot da Nota por Região e Raça")+
+  ylab("Notas") +
+  facet_grid(~regiao)+
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust=1))
+
+ggplotly(grafico_boxplot2)
+
+```
+
+```{r include=FALSE}
+# Consolidando os gráficos
+grid.arrange( grafico_histograma1,
+              grafico_boxplot1,
+              grafico_histograma2,
+              grafico_boxplot2,
+              nrow=2,ncol=2)
+```
+
+
+

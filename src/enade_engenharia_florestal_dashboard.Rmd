@@ -1,0 +1,301 @@
+---
+title: "AVALIACAO - MBA Big data  UFRJ - LINGUAGEM R - Dashboard"
+output: 
+  flexdashboard::flex_dashboard:
+    orientation: columns
+    vertical_layout: fill
+    theme: cerulean
+highlight: kate
+css: style.css
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(warning = FALSE, message = FALSE)
+data_path <- file.path("..", "data", "raw", "microdados-enade-2017.txt")
+```
+
+```{r include=FALSE}
+## Carregando Pacotes
+#remotes::install_github("juba/rmdformats",force=TRUE)
+vetor_pacotes=c("readr",
+                "ggplot2",
+                "rmdformats",
+                "plotly",
+                "e1071",
+                "dplyr",
+                "Hmisc",
+                "DescTools",
+                "esquisse",
+                "kableExtra",
+                "gridExtra",
+                "e1071",
+                "devtools"
+)
+#install.packages(vetor_pacotes)
+
+lapply(vetor_pacotes, 
+       require, 
+       character.only = TRUE)
+
+```
+
+
+```{r include=FALSE}
+## Importacao do banco do ENADE/INEP
+enade2017 = read_csv2(data_path) 
+```
+
+
+```{r include=FALSE}
+## Selecionando as variaveis desejadas
+microdados_enade_filtrados= enade2017 %>% dplyr::select(CO_GRUPO,CO_REGIAO_CURSO,
+                                                        CO_TURNO_GRADUACAO,NT_GER,
+                                                        QE_I02, QE_I23,NT_OBJ_FG
+)
+
+#CO_GRUPO > "Código da área de enquadramento do curso no Enade" - Qualitativa nominal
+#CO_REGIAO_CURSO > "Código da região de funcionamento do curso" - Qualitativa nominal
+#CO_TURNO_GRADUACAO > "Código do turno de graduação" - Qualitativa nominal
+#QE_I02 > "Qual é a sua cor ou raça? - Qualitativa nominal
+#NT_OBJ_FG > "Nota bruta na parte objetiva da formação geral - 0 a 100" - Quantitativas Discretas
+```
+
+
+```{r include=FALSE}
+## Selecionando o curso de Engenharia Florestal
+microdados_ti= microdados_enade_filtrados %>% filter(CO_GRUPO==6405)
+```
+
+
+```{r include=FALSE}
+## Transformando as variaveis (Colocando os labels)
+#raca
+microdados_ti = microdados_ti %>% mutate(raca2 = case_when( QE_I02 == "A" ~ "Branca",
+                                                                    QE_I02 == "B" ~ "Preta",
+                                                                    QE_I02 == "C" ~ "Amarela",
+                                                                    QE_I02 == "D" ~ "Parda",
+                                                                    QE_I02 == "E" ~ "Indigena",
+                                                                    QE_I02 == "F" ~ "Nao quero declarar"
+)) 
+
+#turno
+microdados_ti = microdados_ti %>% mutate(turno2 = case_when( CO_TURNO_GRADUACAO == 1 ~ "Matutino",
+                                                             CO_TURNO_GRADUACAO == 2 ~ "Vespertino",
+                                                             CO_TURNO_GRADUACAO == 3 ~ "Integral",
+                                                             CO_TURNO_GRADUACAO == 4 ~ "Noturno"
+))
+
+#regiao
+microdados_ti = microdados_ti %>% mutate(regiao = case_when( CO_REGIAO_CURSO == 1 ~ "Norte",
+                                                             CO_REGIAO_CURSO == 2 ~ "Nordeste",
+                                                             CO_REGIAO_CURSO == 3 ~ "Sudeste",
+                                                             CO_REGIAO_CURSO == 4 ~ "Sul",
+                                                             CO_REGIAO_CURSO == 5 ~ "Centro-Oeste"
+)) 
+```
+
+
+```{r include=FALSE}
+# Data quality e Bloco da analise descritiva das variaveis
+describe(microdados_ti)
+
+unique(microdados_ti) %>% kbl %>% kable_material_dark(full_width = F)
+
+#Contabilizando os Na´s
+resumo_nas=microdados_ti %>%
+  select(everything()) %>%  
+  summarise_all(list(~sum(is.na(.))))
+
+#Removendo  Na´S De todas As variáveis que possuem NA
+microdados_ti_sem_NA=microdados_ti %>% na.omit()
+
+#Verificando de foram retirados os NA´S
+resumo_nas=microdados_ti_sem_NA %>%
+  select(everything()) %>%  
+  summarise_all(list(~sum(is.na(.))))
+resumo_nas %>% kbl %>% kable_material_dark(full_width = F)
+```
+
+```{r include=FALSE}
+microdados_ti_sem_NA %>% 
+  select(NT_OBJ_FG) %>% 
+  summarise(  quantidade=n(),
+              media = mean(NT_OBJ_FG),
+              mediana = median(NT_OBJ_FG),
+              moda=Mode(NT_OBJ_FG),
+              cv=sd(NT_OBJ_FG)/media*100,
+              assimetria=skewness(NT_OBJ_FG),
+              curtose=kurtosis(NT_OBJ_FG)
+  ) %>% 
+  arrange(desc(mediana))  %>% 
+  kbl %>% 
+  kable_material_dark(full_width = F)
+
+
+#Estatísticas resumo 
+summary(microdados_ti_sem_NA$NT_OBJ_FG) 
+
+
+```
+
+# Variável nota dos alunos de Engenharia Florestal
+
+```{r echo=FALSE}
+g_hist=ggplot(microdados_ti_sem_NA,aes(x=NT_OBJ_FG)) + 
+  geom_histogram(color = "black",fill="lightblue",bins =50,aes(y=(..count..)/sum(..count..)))+
+  ggtitle("Histograma da nota dos alunos de Engenharia Florestal ")+
+  xlab("nota") +
+  ylab("Frequência relativa")
+
+g_densidade=ggplot(microdados_ti_sem_NA,aes(x=NT_OBJ_FG))+
+  geom_density(col=2,size = 1, aes(y = 27 * (..count..)/sum(..count..))) +
+  ggtitle("Curva de densidade da nota dos alunos de Engenharia Florestal") +
+  xlab("Nota dos alunos de Engenharia Florestal") +
+  ylab("Frequência relativa")
+
+g_hist_densidade = ggplot(microdados_ti_sem_NA,aes(x=NT_OBJ_FG)) + 
+  geom_histogram(color = "black",fill="lightblue",bins =50,aes(y=(..count..)/sum(..count..)))+
+  geom_density(col=2,size = 1, aes(y = 27 * (..count..)/sum(..count..))) +
+  ggtitle("Histograma e curva de densidade da nota dos alunos de Engenharia Florestal")+
+  xlab("Nota dos alunos de Engenharia Florestal") +
+  ylab("Frequência relativa")
+
+grid.arrange( g_hist,
+              g_densidade,
+              g_hist_densidade,
+              nrow=3,ncol=1)
+
+```
+
+```{r include=FALSE}
+## Comparando as médias por raça e turno
+require(dplyr)
+microdados_ti_mod2= microdados_ti_sem_NA %>% 
+  select(raca2,NT_GER,turno2) %>% 
+  group_by(turno2,raca2) %>% 
+  summarise(  quantidade=n(),
+              media = mean(NT_GER,na.rm = T),
+              mediana = median(NT_GER,na.rm = T),
+              cv=sd(NT_GER,na.rm=T)/media*100,
+              amplitude_interquartil=IQR(NT_GER)) %>% 
+  arrange(desc(mediana))
+microdados_ti_mod2  %>% kbl %>% kable_material_dark(full_width = F)
+
+#Tabulação cruzada
+table(microdados_ti_sem_NA$raca2,microdados_ti_sem_NA$turno2)  %>% kbl %>% kable_material_dark(full_width = F)
+
+#Tabulação cruzada proporção
+prop.table(table(microdados_ti_sem_NA$raca2,microdados_ti_sem_NA$turno2))  %>% kbl %>% kable_material_dark(full_width = F)
+
+
+#assimetria e curtose
+
+dados_raca = microdados_ti_sem_NA %>% 
+  select(raca2,NT_GER,turno2) %>% 
+  group_by(raca2) %>% 
+  summarise(  quantidade=n(),
+              media = mean(NT_GER),
+              mediana = median(NT_GER),
+              cv=sd(NT_GER)/media*100,
+              amplitude_interquartil=IQR(NT_GER),
+              assimetria=skewness(NT_GER),
+              curtose=kurtosis(NT_GER)
+  ) %>% 
+  
+  arrange(desc(cv))
+
+dados_raca  %>% kbl %>% kable_material_dark(full_width = F)
+```
+
+# Médias por Turno e Raça
+
+column
+-----------------------------------------------------------------------
+
+```{r echo=FALSE}
+#Histograma
+dados=microdados_ti_sem_NA
+grafico_histograma1 = ggplot(dados, aes(x=NT_GER,fill=raca2)) + 
+  geom_histogram() +
+  ggtitle("Gráfico histograma da Nota por Raça e Turno") +
+  xlab("Notas") +
+  ylab("Frequência simples") +
+  facet_grid(~turno2)
+
+ggplotly(grafico_histograma1)
+
+```
+
+column
+-----------------------------------------------------------------------
+```{r echo=FALSE}
+dados=microdados_ti_sem_NA
+grafico_boxplot1 = ggplot(dados, aes(x=raca2,y=NT_GER,fill=raca2)) + 
+  geom_boxplot() +
+  ggtitle("Gráfico de Box-plot da Nota por Raça e Turno")+
+  xlab("Raça") +
+  ylab("Notas") +
+  facet_grid(~turno2)+
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust=1))
+
+
+ggplotly(grafico_boxplot1)
+
+```
+
+```{r include=FALSE}
+## Comparando as médias por raça e região
+microdados_ti_mod3= microdados_ti_sem_NA %>% 
+  select(raca2,NT_GER,regiao) %>% 
+  group_by(raca2,regiao) %>% 
+  summarise(quantidade=n(),
+            media = mean(NT_GER),
+            mediana = median(NT_GER),
+            cv=sd(NT_GER)/media*100,
+            amplitude_interquartil=IQR(NT_GER),
+            assimetria=skewness(NT_GER),
+            curtose=kurtosis(NT_GER)) %>% 
+  arrange(desc(media))
+
+microdados_ti_mod3  %>% kbl %>% kable_material_dark(full_width = F)
+
+#Tabulação cruzada
+table(microdados_ti_sem_NA$regiao,microdados_ti_sem_NA$raca2)  %>% kbl %>% kable_material_dark(full_width = F)
+
+#Tabulação cruzada proporção
+prop.table(table(microdados_ti_sem_NA$regiao,microdados_ti_sem_NA$raca2))%>% kbl %>% kable_material_dark(full_width = F)
+```
+
+#  Médias por Raça e Região
+
+column
+-----------------------------------------------------------------------
+
+```{r echo=FALSE}
+#Histograma
+dados=microdados_ti_sem_NA
+grafico_histograma2 = ggplot(dados, aes(x=NT_GER,fill=raca2)) + 
+  geom_histogram()+
+  ggtitle("Gráfico histograma da Nota por Região e Raça" )+
+  xlab("Notas") +
+  ylab("Frequência simples") +
+  facet_grid(~regiao)
+
+ggplotly(grafico_histograma2)
+```
+
+column
+-----------------------------------------------------------------------
+```{r echo=FALSE}
+#box-plot
+dados=microdados_ti_sem_NA
+grafico_boxplot2 = ggplot(dados, aes(x=raca2,y=NT_GER,fill=raca2)) + 
+  geom_boxplot() +
+  ggtitle("Gráfico boxplot da Nota por Região e Raça")+
+  ylab("Notas") +
+  facet_grid(~regiao)+
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust=1))
+
+ggplotly(grafico_boxplot2)
+
+```

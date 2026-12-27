@@ -52,8 +52,10 @@ A partir da **raiz do projeto**:
 
 ```r
 source("packages.R")
-rmarkdown::render("src/enade_engenharia_florestal_relatorio.Rmd")
-rmarkdown::render("src/enade_engenharia_florestal_dashboard.Rmd")
+rmarkdown::render("src/enade_engenharia_florestal_relatorio.Rmd",
+                  output_file = "enade-engenharia-florestal-relatorio.html", output_dir = "outputs")
+rmarkdown::render("src/enade_engenharia_florestal_dashboard.Rmd",
+                  output_file = "enade-engenharia-florestal-dashboard.html", output_dir = "outputs")
 ```
 
 ## Resultado esperado
